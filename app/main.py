@@ -1,11 +1,47 @@
-from app.api.v1.endpoints import user
-from fastapi import FastAPI
-from app.api.v1.router import api_router
+import os
+from dotenv import load_dotenv
+from fastapi import FastAPI, Depends
+from sqlalchemy import text
 
-app = FastAPI(
-    title="CommerceHub API",
-    description="Multi-vendor Marketplace backend API",
-    version="0.1.0",
-)
-app.include_router(api_router)
+from app.database import get_db
+from sqlalchemy.orm import Session
+
+from app.routes.users import router as users_router
+
+load_dotenv()
+
+Title = os.getenv("PROJECT_NAME")
+
+app = FastAPI(title=Title)
+
+app.include_router(users_router)
+
+@app.get("/health",status_code=200)
+def health_check():
+    return {
+        "status": "Commerce Hub backend is running"
+    }
+
+@app.get("/",status_code=200)
+def home():
+    return {
+        "message": "welcome to the Commerce Hub backend"
+    }
+
+@app.get("/db-check")
+def db_check(db : Session = Depends(get_db)):
+    db_name = db.execute(text("SELECT current_database()"))
+
+    return {
+        "status": "Database backend is running",
+        "name" : db_name.scalar_one()
+    }
+
+
+
+
+
+
+
+
 
