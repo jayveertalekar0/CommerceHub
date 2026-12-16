@@ -1,8 +1,8 @@
-from typing import List
-
+from sqlalchemy import Enum
 from sqlalchemy import Integer, String
 from sqlalchemy.orm import mapped_column, Mapped, relationship
-from app.database import Base, engine
+from app.database import Base
+from app.models.enums import UserRoles
 
 
 class User(Base):
@@ -11,5 +11,7 @@ class User(Base):
     username :Mapped[str] = mapped_column(String,unique=True,nullable=False)
     email : Mapped[str] = mapped_column(String,unique=True,nullable=False)
     password_hash : Mapped[str] = mapped_column(String,nullable=False)
-
+    role : Mapped[UserRoles] = mapped_column(Enum(UserRoles),
+                                             default=UserRoles.CUSTOMER,
+                                             nullable=False)
     stores : Mapped[list["Store"]] = relationship(back_populates="owner")

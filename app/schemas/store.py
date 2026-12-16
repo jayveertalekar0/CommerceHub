@@ -15,3 +15,7 @@ class StoreResponse(BaseModel):
     model_config = ConfigDict(
         from_attributes=True
     )
+
+class StoreUpdate(BaseModel):
+    name : str | None = None
+    description: str | None = None
