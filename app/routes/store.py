@@ -1,26 +1,25 @@
 from fastapi import APIRouter, Depends, HTTPException
+
+from app.models.enums import UserRoles
 from app.schemas.store import StoreResponse, StoreCreate, StoreUpdate
 from sqlalchemy.orm import Session
 from sqlalchemy import Select
 from app.database import get_db
 from app.models.store import Store
 from app.models.user import User
+from app.security import required_role
 
 router = APIRouter(tags=["store"])
 
-@router.post("/stores/test",response_model=StoreResponse)
-def create_store(store_data : StoreCreate, owner_id : int
-                 ,db:Session = Depends(get_db)):
-    statement = Select(User).where(User.id == owner_id)
-    user = db.execute(statement).scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=404, detail="user not found")
-    if store_data.name in user.stores:
-        raise HTTPException(status_code=409, detail="store already exists")
+@router.post("/store/create",response_model=StoreResponse)
+def create_store(store_data : StoreCreate,
+                 db:Session = Depends(get_db),
+                 current_user : User = Depends(required_role([UserRoles.SELLER]))):
+
     new_store = Store(
         name=store_data.name,
         description=store_data.description,
-        owner_id=owner_id
+        owner_id=current_user.id
     )
     db.add(new_store)
     db.commit()
@@ -36,12 +35,15 @@ def get_all_stores(db:Session = Depends(get_db)):
     return stores
 
 @router.get("/user/store/{owner_id}",response_model=list[StoreResponse])
-def get_stores_by_owner(owner_id: int, db:Session = Depends(get_db)):
-    statement = Select(Store).where(Store.owner_id == owner_id)
+def get_stores_by_owner(owner_id: int, db:Session = Depends(get_db),
+                        current_user : User = Depends(required_role([UserRoles.SELLER]))):
+    if owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="unauthorized")
+    statement = db.query(Store).filter(Store.owner_id == owner_id)
     user_store = db.execute(statement).scalars().all()
 
     if not user_store:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="No stores found")
 
     return user_store
 
@@ -58,13 +60,15 @@ def get_stores_by_store_id(store_id : int, db:Session = Depends(get_db)):
 
 @router.put("/store/{store_id}",response_model=StoreResponse)
 def update_store(store_id : int, store_data : StoreUpdate,
-                 db:Session = Depends(get_db)):
-
-    statement = Select(Store).where(Store.id == store_id)
-    store = db.execute(statement).scalar_one_or_none()
+                 db:Session = Depends(get_db),
+                 current_user : User = Depends(required_role([UserRoles.SELLER]))):
+    store = db.get(Store, store_id)
 
     if not store:
         raise HTTPException(status_code=404, detail="Store not found")
+
+    if store.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You are not the owner of the store")
 
     update_data = store_data.model_dump(exclude_unset=True)
 
@@ -77,14 +81,17 @@ def update_store(store_id : int, store_data : StoreUpdate,
     return store
 
 @router.delete("/store/{store_id}",response_model=StoreResponse)
-def delete_store(store_id : int, db:Session = Depends(get_db)):
-    statement = Select(Store).where(Store.id == store_id)
-    store = db.execute(statement).scalar_one_or_none()
+def delete_store(store_id : int, db:Session = Depends(get_db),
+                 current_user : User = Depends(required_role([UserRoles.SELLER]))):
+    store = db.get(Store, store_id)
 
     if not store:
         raise HTTPException(status_code=404, detail="Store not found")
 
+    if store.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You are not the owner of the store")
+
     db.delete(store)
     db.commit()
-    return "Store deleted successfully"
+    return {"message":"Store deleted successfully"}
 

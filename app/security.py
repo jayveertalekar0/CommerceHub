@@ -7,6 +7,7 @@ import os
 from dotenv import load_dotenv
 from pwdlib import PasswordHash
 from app.database import get_db
+from app.models.enums import UserRoles
 from app.models.user import User
 
 load_dotenv()
@@ -55,5 +56,13 @@ def get_current_user(token: str = Depends(oauth2_scheme),
         raise HTTPException(status_code=401, detail="User not found")
 
     return user
+
+def required_role(allowed_roles : list[UserRoles]):
+    def role_checker(user : User = Depends(get_current_user)):
+        if user.role not in allowed_roles:
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return user
+    return role_checker
+
 
 

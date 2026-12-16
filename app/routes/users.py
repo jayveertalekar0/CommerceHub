@@ -25,7 +25,7 @@ def get_user(user_id : int, db : Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="User not found")
     return user
 
-@router.post("/users/test",response_model=UserResponse)
+@router.post("/users/create",response_model=UserResponse)
 def create_user(user_data : UserCreate, db: Session = Depends(get_db)):
     user = db.query(User).where(User.email == user_data.email).first()
     if user:
@@ -43,11 +43,16 @@ def create_user(user_data : UserCreate, db: Session = Depends(get_db)):
     return new_user
 
 @router.put("/users/{user_id}",response_model=UserResponse)
-def update_user_email(user_id:int,email : str ,db: Session = Depends(get_db)):
+def update_user_email(user_id:int,email : str ,db: Session = Depends(get_db),
+                      current_user: User = Depends(get_current_user)):
     user = db.execute(Select(User).where(User.id == user_id)).scalar_one_or_none()
 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+
+    if user.id != current_user.id:
+        raise HTTPException(status_code=403, detail="unauthorized")
+
     user.email = email
 
     db.commit()
@@ -56,13 +61,17 @@ def update_user_email(user_id:int,email : str ,db: Session = Depends(get_db)):
     return user
 
 @router.delete("/users/{user_id}")
-def delete_user(user_id:int,db: Session = Depends(get_db)):
+def delete_user(user_id:int,db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_user)):
     statement = Select(User).where(User.id == user_id)
     user = db.execute(statement).scalar_one_or_none()
 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    if user.id != current_user.id:
+        raise HTTPException(status_code=403, detail="unauthorized"
+                                                    "")
     db.delete(user)
     db.commit()
 
