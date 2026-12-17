@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.routes.users import router as users_router
 from app.routes.store import router as store_router
 from app.routes.product import router as product_router
+from app.routes.cart import router as cart_router
 
 
 load_dotenv()
@@ -20,6 +21,7 @@ app = FastAPI(title=Title)
 app.include_router(users_router)
 app.include_router(store_router)
 app.include_router(product_router)
+app.include_router(cart_router)
 
 
 @app.get("/health",status_code=200)

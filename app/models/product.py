@@ -5,6 +5,8 @@ from sqlalchemy import ForeignKey, Numeric
 from app.database import Base
 from sqlalchemy.orm import mapped_column, Mapped, relationship
 
+from app.models.carts import CartItem
+
 
 class Product(Base):
     __tablename__ = "products"
@@ -16,4 +18,4 @@ class Product(Base):
     store_id : Mapped[int] = mapped_column(ForeignKey("store.id"), nullable=False)
 
     store : Mapped["Store"] = relationship(back_populates="products")
-
+    cart_items : Mapped[list["CartItem"]] = relationship(back_populates="products")
