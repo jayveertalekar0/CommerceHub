@@ -91,7 +91,6 @@ def get_cart_items(user: User = Depends(get_current_user),
         total_price = total_price,
     )
 
-
 @router.put("/cart/items/{item_id}",response_model=CartItemResponse)
 def update_cart_item(item_id : int,data : CartItemUpdate,
                      user : User = Depends(get_current_user),

@@ -3,7 +3,6 @@ from sqlalchemy import ForeignKey, UniqueConstraint, CheckConstraint
 from app.database import Base
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-
 class Cart(Base):
 
     __tablename__ = 'carts'
@@ -11,7 +10,8 @@ class Cart(Base):
     id : Mapped[int] = mapped_column(primary_key=True)
     user_id : Mapped[int] = mapped_column(ForeignKey('users.id'),unique=True
                                           ,nullable=False)
-    created_at : Mapped[datetime] = mapped_column(default=datetime.now(timezone.utc), nullable=False)
+    created_at : Mapped[datetime] = mapped_column(default=lambda:datetime.now(timezone.utc),
+                                                  nullable=False)
     cart_items : Mapped[list["CartItem"]] = relationship(back_populates="cart")
 
 class CartItem(Base):
