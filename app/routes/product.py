@@ -106,7 +106,8 @@ def create_product(store_id : int, product_data : ProductCreate,
         name=product_data.name,
         description=product_data.description,
         price=product_data.price,
-        store_id=store_id
+        store_id=store_id,
+        stock=product_data.stock
     )
 
     db.add(new_product)

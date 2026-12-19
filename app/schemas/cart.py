@@ -28,7 +28,7 @@ class CartProductResponse(BaseModel):
     ConfigDict(from_attributes=True)
 
 class CartResponse(BaseModel):
-    cart_id : int
+    cart_id : int | None
     items : list[CartProductResponse]
     total_items : int
     total_price : Decimal

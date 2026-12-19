@@ -11,6 +11,7 @@ from app.routes.store import router as store_router
 from app.routes.product import router as product_router
 from app.routes.cart import router as cart_router
 from app.routes.order import router as order_router
+from app.routes.seller import router as seller_router
 
 
 load_dotenv()
@@ -24,6 +25,7 @@ app.include_router(store_router)
 app.include_router(product_router)
 app.include_router(cart_router)
 app.include_router(order_router)
+app.include_router(seller_router)
 
 
 @app.get("/health",status_code=200)

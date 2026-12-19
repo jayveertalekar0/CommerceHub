@@ -9,6 +9,7 @@ class OrderItemResponse(BaseModel):
     product_name: str
     price: Decimal
     quantity: int
+    status: str
 
     ConfigDict(from_attributes=True)
 

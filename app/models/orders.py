@@ -35,6 +35,8 @@ class OrderItem(Base):
     product_name : Mapped[str] = mapped_column(nullable=False)
     price : Mapped[Decimal] = mapped_column(Numeric(10,2),nullable=False)
     quantity : Mapped[int] = mapped_column(nullable=False)
+    status : Mapped[str] = mapped_column(server_default="PENDING",
+                                         default="PENDING",nullable=False)
 
     order : Mapped['Order'] = relationship(back_populates="items")
     product : Mapped["Product"] = relationship(back_populates="order_items")
