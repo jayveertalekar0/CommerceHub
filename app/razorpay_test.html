@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <title>CommerceHub - Razorpay Test</title>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+</head>
+<body>
+    <h1> CommerceHub</h1>
+    <h2>Reazorpay payment testing</h2>
+
+    <button id="pay-button"> Pay with Razorpay</button>
+
+    <script>
+    const payButton = document.getElementById("pay-button");
+
+    payButton.addEventListener("click", async function () {
+
+        const orderId = 9; // Replace with your eligible CommerceHub order ID
+
+        const token = prompt("Enter your CUSTOMER JWT token:");
+
+        try {
+            const response = await fetch(
+                `http://127.0.0.1:8000/payments/order/${orderId}/razorpay`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Authorization": `Bearer ${token}`,
+                        "Content-Type": "application/json"
+                    }
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                alert(data.detail || "Unable to create payment order");
+                return;
+            }
+
+            console.log("Razorpay order response:", data);
+
+            const options = {
+                key : data.razorpay_key_id,
+                amount : data.amount,
+                currency : data.currency,
+                name: "CommerceHub",
+                description : "Order Payment",
+                order_id: data.razorpay_order_id,
+
+                handler : function (response) {
+                    console.log("Payment response: ",response);
+
+                    alert("Payment completed. Check console");
+                }
+            };
+
+            const rzp = new Razorpay(options);
+
+            rzp.open();
+
+        } catch (error) {
+            console.error(error);
+            alert("Backend connection failed");
+        }
+    });
+</script>
+</body>
+</html>

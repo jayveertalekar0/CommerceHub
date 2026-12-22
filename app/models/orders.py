@@ -3,6 +3,7 @@ from decimal import Decimal
 from app.database import Base
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import datetime, timezone
+from app.models.payment import Payment
 
 
 class Order(Base):
@@ -19,10 +20,12 @@ class Order(Base):
     user : Mapped["User"] = relationship(back_populates="orders")
     items : Mapped[list["OrderItem"]] = relationship(back_populates="order",
                                                      cascade="all, delete-orphan")
+    payments : Mapped[list["Payment"]] = relationship(back_populates="order",cascade="all, delete-orphan")
 
     __table_args__ = (
         CheckConstraint("total_amount >= 0",
                         name="check_total_amount_greater_zero"),
+
     )
 
 
