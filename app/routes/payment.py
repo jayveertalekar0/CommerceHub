@@ -8,7 +8,6 @@ from app.models.orders import Order
 from app.models.payment import Payment
 from app.models.user import User
 from app.database import get_db
-from app.models.webhook import WebhookEvents
 from app.schemas.payment import PaymentVerificationRequest
 from app.security import required_role
 import os
@@ -28,79 +27,93 @@ client = razorpay.Client(
     auth=(RAZORPAY_KEY_ID.strip(), RAZORPAY_KEY_SECRET.strip())
 )
 
+
 router = APIRouter(tags=["payment"])
 
 @router.post("/payments/order/{order_id}/razorpay")
 def create_payment(order_id: int,db: Session = Depends(get_db),
     current_user: User = Depends(required_role([UserRoles.CUSTOMER]))):
-    order = db.get(Order, order_id)
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    if order.user_id != current_user.id:
-        raise HTTPException(status_code=403,detail="You are not authorized to perform this action")
-
-    if order.status != "PENDING":
-        raise HTTPException(status_code=400,detail="Order is not eligible for payment")
-
-    successful_payment = (db.query(Payment).filter(Payment.order_id == order.id,
-            Payment.status == "SUCCESS").first())
-
-    if successful_payment:
-        raise HTTPException(status_code=400,detail="Payment already completed")
-
-    existing_payment = (db.query(Payment).filter(Payment.order_id == order.id,
-            Payment.status.in_(["PENDING", "PROCESSING"])).first())
-
-    if existing_payment and existing_payment.gateway_order_id:
-        return {
-            "payment_id": existing_payment.id,
-            "razorpay_order_id": existing_payment.gateway_order_id,
-            "razorpay_key_id": RAZORPAY_KEY_ID,
-            "amount": int(existing_payment.amount * 100),
-            "currency": "INR"
-        }
-
-    if not existing_payment:
-        payment = Payment(
-            order_id=order.id,
-            amount=order.total_amount,
-            status="PENDING"
-        )
-
-        db.add(payment)
-        db.flush()
-
-    amount_in_paise = int(order.total_amount * 100)
 
     try:
-        razorpay_order = client.order.create({
+        order = db.query(Order).filter(Order.id == order_id).with_for_update().first()
+        if not order:
+            raise HTTPException(status_code=404, detail="Order not found")
+
+        if order.user_id != current_user.id:
+            raise HTTPException(status_code=403,detail="You are not authorized to perform this action")
+
+        if order.status != "PENDING":
+            raise HTTPException(status_code=400,detail="Order is not eligible for payment")
+
+        successful_payment = (db.query(Payment).filter(Payment.order_id == order.id,
+                Payment.status == "SUCCESS").first())
+
+        if successful_payment:
+            raise HTTPException(status_code=400,detail="Payment already completed")
+
+        existing_payment = (db.query(Payment).filter(Payment.order_id == order.id,
+                Payment.status.in_(["PENDING", "PROCESSING"])).first())
+
+        if existing_payment and existing_payment.gateway_order_id:
+            db.rollback()
+            return {
+                "payment_id": existing_payment.id,
+                "razorpay_order_id": existing_payment.gateway_order_id,
+                "razorpay_key_id": RAZORPAY_KEY_ID,
+                "amount": int(existing_payment.amount * 100),
+                "currency": "INR"
+            }
+
+        if existing_payment:
+            payment = existing_payment
+        else:
+            payment = Payment(
+                order_id=order.id,
+                amount=order.total_amount,
+                status="PENDING"
+            )
+
+            db.add(payment)
+            db.flush()
+
+        amount_in_paise = int(order.total_amount * 100)
+
+        try:
+            razorpay_order = client.order.create({
             "amount": amount_in_paise,
             "currency": "INR",
             "receipt": f"commercehub_{payment.id}"
-        })
+            })
 
-    except (BadRequestError, GatewayError, ServerError) as e:
-        db.rollback()
-        raise HTTPException(status_code=502,detail="Unable to create Razorpay order")
+        except (BadRequestError, GatewayError, ServerError) as e:
+            db.rollback()
+            raise HTTPException(status_code=502,detail="Unable to create Razorpay order")
 
-    payment.gateway_order_id = razorpay_order["id"]
+        payment.gateway_order_id = razorpay_order["id"]
 
-    try:
-        db.commit()
-        db.refresh(payment)
+        try:
+            db.commit()
+            db.refresh(payment)
 
-    except Exception:
-        db.rollback()
-        raise HTTPException(status_code=500,detail="Unable to save payment details")
+        except Exception:
+            db.rollback()
+            raise HTTPException(status_code=500,detail="Unable to save payment details")
 
-    return {
+        return {
         "payment_id": payment.id,
         "razorpay_order_id": razorpay_order["id"],
         "razorpay_key_id": RAZORPAY_KEY_ID,
         "amount": razorpay_order["amount"],
         "currency": razorpay_order["currency"]
-    }
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500,detail="Unable to process payment details")
 
 @router.post("/payments/verify/razorpay")
 def verify_payment(
@@ -113,12 +126,15 @@ def verify_payment(
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found")
 
-    order = db.get(Order, payment.order_id)
+    order = (db.query(Order).filter(Order.id == payment.order_id).with_for_update().first())
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
     if order.user_id != current_user.id:
         raise HTTPException(status_code=403,detail="You are not authorized to perform this action")
+
+    if order.status != "PENDING":
+        raise HTTPException(status_code=400,detail="Order is not eligible for payment")
 
     if payment.status == "SUCCESS":
         if payment.gateway_payment_id == request.razorpay_payment_id:
@@ -211,61 +227,81 @@ async def razorpay_webhook(request: Request,db: Session = Depends(get_db)):
     if not gateway_payment_id or not gateway_order_id:
         raise HTTPException(status_code=400,detail="Missing payment or order ID")
 
-    payment = (db.query(Payment).filter(Payment.gateway_order_id == gateway_order_id)
+    try:
+        payment = (db.query(Payment).filter(Payment.gateway_order_id == gateway_order_id)
                        .with_for_update().first())
-    if not payment:
-        raise HTTPException(status_code=404,detail="CommerceHub payment not found")
+        if not payment:
+            raise HTTPException(status_code=404,detail="CommerceHub payment not found")
 
-    gateway_amount = payment_entity.get("amount")
-    gateway_currency = payment_entity.get("currency")
+        gateway_amount = payment_entity.get("amount")
+        gateway_currency = payment_entity.get("currency")
 
-    expected_amount = int(payment.amount * 100)
+        expected_amount = int(payment.amount * 100)
 
-    if gateway_amount != expected_amount:
-        raise HTTPException(status_code=400,detail="Payment amount mismatch")
+        if gateway_amount != expected_amount:
+            raise HTTPException(status_code=400,detail="Payment amount mismatch")
 
-    if gateway_currency != "INR":
-        raise HTTPException(status_code=400,detail="Invalid payment currency")
+        if gateway_currency != "INR":
+            raise HTTPException(status_code=400,detail="Invalid payment currency")
 
-    order = db.get(Order, payment.order_id)
-    if not order:
-        raise HTTPException(status_code=404,detail="Associated order not found")
+        order = db.query(Order).filter(Order.id == payment.order_id).with_for_update().first()
+        if not order:
+            raise HTTPException(status_code=404,detail="Associated order not found")
 
-    if payment.status == "SUCCESS":
-        if (event == "payment.captured" and payment.gateway_payment_id == gateway_payment_id):
-            return {"message": "webhook already processed",
+        if payment.status == "SUCCESS":
+            if (event == "payment.captured" and payment.gateway_payment_id == gateway_payment_id):
+                db.rollback()
+                return {"message": "webhook already processed",
                         "payment_status": payment.status,
                         "order_status": order.status
                     }
-        if event == "payment.failed":
-            return {"message": "payment already successful",
+            if event == "payment.failed":
+                db.rollback()
+                return {"message": "payment already successful",
                     "payment_status": payment.status
                     }
-        raise HTTPException(status_code=400,detail="Payment ID mismatch")
-
-    if event == "payment.captured":
-        if (payment.gateway_payment_id and payment.gateway_payment_id != gateway_payment_id):
             raise HTTPException(status_code=400,detail="Payment ID mismatch")
 
-        payment.gateway_payment_id = gateway_payment_id
-        payment.status = "SUCCESS"
-        order.status = "PAID"
+        if payment.status == "FAILED" and event == "payment.failed":
+            db.rollback()
+            return {
+                "message": "Webhook already processed",
+                    "payment_status": payment.status,
+                    "order_status": order.status
+                }
 
-    elif event == "payment.failed":
-        payment.status = "FAILED"
+        if event == "payment.captured":
+            if (payment.gateway_payment_id and payment.gateway_payment_id != gateway_payment_id):
+                raise HTTPException(status_code=400,detail="Payment ID mismatch")
 
-    try:
+            payment.gateway_payment_id = gateway_payment_id
+            payment.status = "SUCCESS"
+            if order.status == "PENDING":
+                order.status = "PAID"
+            elif order.status =="CANCELLED":
+                pass
+
+        elif event == "payment.failed":
+            payment.gateway_payment_id = (gateway_payment_id or payment.gateway_payment_id)
+            payment.status = "FAILED"
+
         db.commit()
+
+        return {
+            "message": "Webhook successfully processed",
+            "event" : event,
+            "payment_id": payment.id,
+            "payment_status": payment.status,
+            "order_status": order.status
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
 
     except Exception:
         db.rollback()
         raise HTTPException(status_code=500,detail="Unable to process webhook")
 
-    return {
-        "message": "webhook processed successfully",
-        "event": event,
-        "payment_id": payment.id,
-        "payment_status":payment.status,
-        "order_status": order.status
-    }
+
 

@@ -1,6 +1,4 @@
 import math
-
-from dns.entropy import between
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import Select, select, func
 

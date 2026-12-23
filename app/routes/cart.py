@@ -1,60 +1,78 @@
 from decimal import Decimal
-from itertools import product
-from typing import List
+from sqlite3 import IntegrityError
 
 from fastapi import APIRouter, Depends, HTTPException
-
 from app.models.carts import Cart, CartItem
 from app.models.product import Product
 from app.models.user import User
 from app.schemas.cart import CartItemResponse, CartItemCreate, CartItemUpdate, CartResponse, CartProductResponse
 from app.security import get_current_user
 from app.database import get_db
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select
 
 router = APIRouter(tags=["cart"])
 
 @router.post("/cart/items",response_model=CartItemResponse)
 def create_cart_item(data : CartItemCreate,
-                     user : User = Depends(get_current_user),
+                     current_user : User = Depends(get_current_user),
                      db : Session = Depends(get_db)):
+    try:
+        if data.quantity <= 0:
+            raise HTTPException(status_code=400, detail="quantity must be greater than 0")
 
-    product = db.get(Product, data.product_id)
-    if not product:
-        raise HTTPException(status_code=404, detail="Product not found")
+        product = db.get(Product, data.product_id)
+        if not product:
+            raise HTTPException(status_code=404, detail="Product not found")
 
-    cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
-    if not cart:
-        cart = Cart(user_id = user.id)
-        db.add(cart)
-        db.flush()
+        cart = db.scalar(select(Cart).where(Cart.user_id == current_user.id).with_for_update())
+        if not cart:
+            cart = Cart(user_id = current_user.id)
+            db.add(cart)
+            try:
+                db.flush()
+            except IntegrityError:
+                db.rollback()
 
-    existing_item = db.scalar(select(CartItem).where(
-        CartItem.cart_id == cart.id,
-        CartItem.product_id == data.product_id,
-    ))
+            cart = db.scalar(select(Cart).where(Cart.user_id == current_user.id)
+                                 .with_for_update())
+            if not cart:
+                raise
 
-    if existing_item:
-        existing_item.quantity += data.quantity
+        existing_item = db.scalar(select(CartItem).where(
+                CartItem.cart_id == cart.id,
+                CartItem.product_id == data.product_id,
+            ).with_for_update())
+
+        if existing_item:
+
+            existing_item.quantity += data.quantity
+            cart_item = existing_item
+        else:
+            cart_item = CartItem(
+            cart_id = cart.id,
+            product_id = data.product_id,
+            quantity = data.quantity)
+
+            db.add(cart_item)
+
         db.commit()
-        db.refresh(existing_item)
-        return existing_item
+        db.refresh(cart_item)
+        return cart_item
 
-    new_item = CartItem(
-        cart_id = cart.id,
-        product_id = data.product_id,
-        quantity = data.quantity
-    )
-    db.add(new_item)
-    db.commit()
-    db.refresh(new_item)
-    return new_item
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        print("create cart item error: ",repr(e))
+        raise HTTPException(status_code=500, detail="unable to add product to cart")
 
-@router.get("/cart/items")
-def get_cart_items(user: User = Depends(get_current_user),
+
+@router.get("/cart/items",response_model=CartResponse)
+def get_cart_items(current_user: User = Depends(get_current_user),
                    db : Session = Depends(get_db)):
-    cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
+    cart = db.scalar(select(Cart).where(Cart.user_id == current_user.id))
     if not cart:
         return CartResponse(
             cart_id = None,
@@ -63,16 +81,16 @@ def get_cart_items(user: User = Depends(get_current_user),
             total_price = Decimal('0.00'),
         )
 
-    results = db.execute(select(CartItem,Product).join(
-        Product,CartItem.product_id==Product.id).where(
-        CartItem.cart_id == cart.id
-    )).all()
+    statement = (select(CartItem).where(CartItem.cart_id == cart.id).options(
+        selectinload(CartItem.products)))
+    cart_items = db.scalars(statement).all()
 
     items = []
     total_items = 0
     total_price = Decimal('0.00')
 
-    for cart_item, product in results:
+    for cart_item in cart_items:
+        product = cart_item.products
         subtotal = product.price * cart_item.quantity
         items.append(CartProductResponse(
             product_id=product.id,
@@ -95,40 +113,58 @@ def get_cart_items(user: User = Depends(get_current_user),
 def update_cart_item(item_id : int,data : CartItemUpdate,
                      user : User = Depends(get_current_user),
                      db : Session = Depends(get_db)):
-    cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
-    if not cart:
-        raise HTTPException(status_code=404, detail="Item not found")
+    try:
+        if data.quantity <= 0:
+            raise HTTPException(status_code=400, detail="quantity must be greater than 0")
 
-    cart_item = db.scalar(select(CartItem).
-                        where(CartItem.cart_id == cart.id,CartItem.id == item_id))
+        cart = db.scalar(select(Cart).where(Cart.user_id == user.id).with_for_update())
+        if not cart:
+            raise HTTPException(status_code=404, detail="Item not found")
 
-    if not cart_item:
-        raise HTTPException(status_code=404, detail="Item not found")
+        cart_item = db.scalar(select(CartItem).where(CartItem.cart_id == cart.id,
+                                                CartItem.product_id == item_id).with_for_update())
+        if not cart_item:
+            raise HTTPException(status_code=404, detail="Item not found")
 
-    cart_item.quantity = data.quantity
-    db.commit()
-    db.refresh(cart_item)
+        cart_item.quantity = data.quantity
+        db.commit()
+        db.refresh(cart_item)
 
-    return cart_item
+        return cart_item
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        print("update cart item error: ",repr(e))
+        raise HTTPException(status_code=500, detail="unable to update cart item")
 
 @router.delete("/cart/items/{item_id}")
 def delete_cart_item(item_id : int,user : User = Depends(get_current_user),
                      db : Session = Depends(get_db)):
-    cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
-    if not cart:
-        raise HTTPException(status_code=404, detail="Item not found")
+    try:
+        cart = db.scalar(select(Cart).where(Cart.user_id == user.id).with_for_update())
+        if not cart:
+            raise HTTPException(status_code=404, detail="Item not found")
 
-    cart_item = db.scalar(select(CartItem).where(
-        CartItem.cart_id == cart.id,
-        CartItem.product_id == item_id,
-    ))
-    if not cart_item:
-        raise HTTPException(status_code=404, detail="Item not found")
+        cart_item = db.scalar(select(CartItem).where(CartItem.cart_id == cart.id,
+                            CartItem.product_id == item_id).with_for_update())
+        if not cart_item:
+            raise HTTPException(status_code=404, detail="Item not found")
 
-    db.delete(cart_item)
-    db.commit()
+        db.delete(cart_item)
+        db.commit()
 
-    return {"message" : "Item deleted"}
+        return {"message" : "Cart Item Deleted Successfully"}
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        print("delete cart item error: ",repr(e))
+        raise HTTPException(status_code=500, detail="unable to delete cart item")
 
 
 
