@@ -26,3 +26,17 @@ class OrderResponse(BaseModel):
 
 class OrderItemStatusUpdate(BaseModel):
     new_status: Literal["PROCESSING","SHIPPED","DELIVERED"]
+
+class PaginatedSellerOrderItemsResponse(BaseModel):
+    total : int
+    page : int
+    limit : int
+    total_pages : int
+    items : list[OrderItemResponse]
+
+class SellerOrderDetailsResponse(BaseModel):
+    order_id :int
+    order_status : str
+    order_created_at : datetime
+    seller_product_total : Decimal
+    items : list[OrderItemResponse]

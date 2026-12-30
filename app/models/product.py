@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from sqlalchemy import ForeignKey, Numeric, CheckConstraint
 
-from app.database import Base
+from app.db.database import Base
 from sqlalchemy.orm import mapped_column, Mapped, relationship
 from app.models.carts import CartItem
 from app.models.orders import OrderItem

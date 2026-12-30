@@ -3,18 +3,14 @@ from fastapi import HTTPException, Depends
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 import jwt
-import os
-from dotenv import load_dotenv
 from pwdlib import PasswordHash
-from app.database import get_db
+from app.db.database import get_db
 from app.models.enums import UserRoles
 from app.models.user import User
+from app.core.config import JWT_SECRET_KEY, JWT_ALGORITHM, JWT_ACCESS_TOKEN_EXPIRE_MINUTES
 
-load_dotenv()
 hash = PasswordHash.recommended()
-EXP_TIME = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES"))
-SECRET_KEY = os.getenv("JWT_SECRET_KEY")
-ALGORITHM = os.getenv("JWT_ALGORITHM")
+
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/user/login")
 
 def hash_password(password : str ) -> str:
@@ -25,15 +21,15 @@ def verify_password(password : str, hashed_password : str) -> bool:
 
 def create_access_token(data : dict) -> str:
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + timedelta(minutes=EXP_TIME)
+    expire = datetime.now(timezone.utc) + timedelta(minutes=JWT_ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode["exp"] = expire
 
-    token = jwt.encode(payload=to_encode, algorithm=ALGORITHM, key=SECRET_KEY)
+    token = jwt.encode(payload=to_encode, algorithm=JWT_ALGORITHM, key=JWT_SECRET_KEY)
     return token
 
 def decode_access_token(token : str)-> dict:
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
 
         user_id = payload.get("sub")
         if user_id is None:

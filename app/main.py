@@ -1,9 +1,11 @@
-import os
-from dotenv import load_dotenv
-from fastapi import FastAPI, Depends
-from sqlalchemy import text
+from fastapi import FastAPI, Depends, HTTPException
+from fastapi.exceptions import RequestValidationError
+from app.core.exceptions import (http_exception_handler,global_exception_handler,
+                                 validation_exception_handler)
+from app.core.config import PROJECT_NAME
+from app.db.database import get_db
 
-from app.database import get_db
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -16,11 +18,22 @@ from app.routes.seller import router as seller_router
 from app.routes.payment import router as payment_router
 
 
-load_dotenv()
+app = FastAPI(title=PROJECT_NAME)
 
-Title = os.getenv("PROJECT_NAME")
+app.add_exception_handler(
+    HTTPException,
+    http_exception_handler
+)
 
-app = FastAPI(title=Title)
+app.add_exception_handler(
+    RequestValidationError,
+    validation_exception_handler
+)
+
+app.add_exception_handler(
+    Exception,
+    global_exception_handler
+)
 
 app.add_middleware(
     CORSMiddleware,
