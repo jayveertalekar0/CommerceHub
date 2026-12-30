@@ -82,7 +82,7 @@ def test_get_current_user(client):
 
 
 
-def test_specific_user(client):
+def test_get_user_by_id(client):
     register_response = register_test_user(
         client,
         username="ownuser",
