@@ -155,7 +155,7 @@ RAZORPAY_KEY_SECRET=your_razorpay_test_secret
 RAZORPAY_WEBHOOK_SECRET=your_webhook_secret
 ```
 
-Use your own PostgreSQL credentials and Razorpay test credentials. Never commit `.env` or real secrets to GitHub.
+Use your own PostgreSQL credentials and Razorpay test credentials.
 
 Create the development and test databases in PostgreSQL before starting the application.
 
